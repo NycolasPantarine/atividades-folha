@@ -24,11 +24,12 @@ async function chamar(funcao, corpo) {
 const rpc = (funcao, corpo = {}) => chamar(funcao, { p_token: sessao, ...corpo });
 
 /* ---------- Carga ---------- */
-let pedido = 0;
+let pedido = 0, aplicado = 0;
 async function carregar() {
   const meu = ++pedido;
   const d = await rpc('atv_dados');
-  if (meu !== pedido || !sessao) return false;
+  if (meu < aplicado || !sessao) return false;
+  aplicado = meu;
   eu = d.usuarios.find(u => u.email === d.eu);
   const respPor = new Map(d.respostas.map(r => [r.empresa_id + '|' + r.atividade_id, r]));
   const histPor = new Map();
@@ -306,6 +307,7 @@ function colunas(h) {
 }
 
 function desenharHistorico() {
+  if ($('telaHist').hidden) return;
   const cab = el('tr', {}, ...COLUNAS_HIST.map(t => el('th', { textContent: t })));
   const linhas = historicoFiltrado().map(h => el('tr', { className: sobrescreveu(h) ? 'sobre' : '' },
     ...colunas(h).map(t => el('td', { textContent: t }))));
@@ -327,10 +329,9 @@ async function salvar(mudancas) {
   } catch (erro) {
     alert(erro.message);
     if (dados) desenharGrade();   // volta a mostrar o que está gravado, mesmo sem rede
-  } finally {
-    ocupado--;
   }
-  if (!ocupado) await atualizar().catch(erro => alert(erro.message));
+  if (ocupado === 1) await atualizar().catch(erro => alert(erro.message));
+  ocupado--;
 }
 
 async function confirmar() {
@@ -454,7 +455,7 @@ $('mAplicar').onclick = aplicarEmMassa;
 $('csv').onclick = baixarCsv;
 $('hCsv').onclick = () => salvarCsv('historico.csv', [COLUNAS_HIST, ...historicoFiltrado().map(colunas)]);
 $('abaGrade').onclick = () => mostrarAba(false);
-$('abaHist').onclick = () => mostrarAba(true);
+$('abaHist').onclick = () => { mostrarAba(true); desenharHistorico(); };
 for (const id of ['fGrupo', 'fVisao']) $(id).onchange = desenharGrade;
 $('fBusca').oninput = desenharGrade;
 for (const id of ['hPessoa', 'hEmpresa', 'hAtividade', 'hSobre']) $(id).onchange = desenharHistorico;
