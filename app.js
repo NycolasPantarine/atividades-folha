@@ -45,7 +45,7 @@ function el(tag, props = {}, ...filhos) {
 }
 const nomeDe = email => dados.usuarios.find(u => u.email === email)?.nome || email || '';
 const quando = iso => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
-const etapa = () => dados.usuarios.some(u => u.papel === 'assistente' && !u.confirmado_em) ? 1 : 2;
+const etapa = () => !dados.liberacao && dados.usuarios.some(u => u.papel === 'assistente' && !u.confirmado_em) ? 1 : 2;
 const sobrescreveu = h => h.autor_anterior && h.autor_anterior !== h.feito_por;
 const atividade = id => dados.atividades.find(a => a.id === id);
 const empresa = id => dados.empresas.find(e => e.id === id);
@@ -74,6 +74,54 @@ function opcoes(select, lista, atual) {
   if (lista.some(([v]) => v === atual)) select.value = atual;
 }
 
+/* ---------- Divisão Ederson/Talita ---------- */
+const DIVIDIR = 'dividir';
+
+// opções de responsável; a divisão já gravada aparece com as porcentagens
+function responsaveis(atual) {
+  const lista = [['', '—'], ...dados.pessoas.map(p => [p.nome, p.nome])];
+  if (atual && !lista.some(([v]) => v === atual)) lista.push([atual, atual]);
+  lista.push([DIVIDIR, 'Ederson/Talita (informar %)']);
+  return lista;
+}
+
+// devolve "Ederson X% / Talita Y%" ou null se cancelar
+function pedirDivisao(titulo, atual) {
+  const [, e = '', t = ''] = /^Ederson (\d+)% \/ Talita (\d+)%$/.exec(atual) || [];
+  return new Promise(resolver => {
+    const numero = valor => el('input', { type: 'number', min: 1, max: 99, step: 1, required: true, value: valor });
+    const ed = numero(e), ta = numero(t);
+    const erro = el('p', { className: 'erro' });
+    const dialogo = el('dialog', { id: 'divisao' });
+    const fechar = valor => { dialogo.remove(); resolver(valor); };
+    // ao digitar um lado, o outro completa 100
+    const completar = (de, para) => () => {
+      const n = Number(de.value);
+      para.value = Number.isInteger(n) && n >= 1 && n <= 99 ? 100 - n : '';
+      erro.textContent = '';
+    };
+    ed.oninput = completar(ed, ta);
+    ta.oninput = completar(ta, ed);
+    const form = el('form', { noValidate: true },
+      el('h3', { textContent: 'Quanto cada um faz?' }), el('p', { textContent: titulo }),
+      el('label', {}, 'Ederson (%) ', ed), el('label', {}, 'Talita (%) ', ta), erro,
+      el('button', { className: 'principal', textContent: 'Salvar' }), ' ',
+      el('button', { type: 'button', textContent: 'Cancelar', onclick: () => fechar(null) }));
+    form.onsubmit = ev => {
+      ev.preventDefault();
+      if (!ed.checkValidity() || !ta.checkValidity() || Number(ed.value) + Number(ta.value) !== 100) {
+        erro.textContent = 'Informe as duas porcentagens: números inteiros de 1 a 99 que somem 100.';
+        return;
+      }
+      fechar(`Ederson ${Number(ed.value)}% / Talita ${Number(ta.value)}%`);
+    };
+    dialogo.oncancel = () => fechar(null);
+    dialogo.append(form);
+    document.body.append(dialogo);
+    dialogo.showModal();
+  });
+}
+
 /* ---------- Telas ---------- */
 function desenhar() {
   $('quem').textContent = `${eu.nome} (${eu.papel})`;
@@ -86,7 +134,15 @@ function desenhar() {
     }
     return c;
   });
-  $('status').replaceChildren(el('strong', { textContent: etapa() === 1 ? 'Etapa 1: assistentes' : 'Etapa 2: analistas' }), ...chips);
+  const extras = [];
+  if (dados.liberacao) {
+    extras.push(el('span', { textContent: `Liberado por ${nomeDe(dados.liberacao.por)} em ${quando(dados.liberacao.em)}` }));
+  }
+  if (eu.papel === 'master') {
+    if (etapa() === 1) extras.push(el('button', { type: 'button', className: 'principal', textContent: 'Liberar analistas', onclick: () => liberar(true) }));
+    else if (dados.liberacao) extras.push(el('button', { type: 'button', textContent: 'Voltar para os assistentes', onclick: () => liberar(false) }));
+  }
+  $('status').replaceChildren(el('strong', { textContent: etapa() === 1 ? 'Etapa 1: assistentes' : 'Etapa 2: analistas' }), ...chips, ...extras);
 
   let aviso = '';
   if (eu.confirmado_em) aviso = 'Você confirmou seu preenchimento. A tela está só para leitura.';
@@ -100,7 +156,7 @@ function desenhar() {
   const grupos = [...new Set(dados.empresas.map(e => e.grupo))];
   opcoes($('fGrupo'), [['', 'Todos os grupos'], ...grupos.map(g => [g, g])], $('fGrupo').value);
   opcoes($('mAtividade'), dados.atividades.filter(a => !a.livre).map(a => [a.id, a.nome]), $('mAtividade').value);
-  opcoes($('mPessoa'), dados.pessoas.map(p => [p.nome, p.nome]), $('mPessoa').value);
+  opcoes($('mPessoa'), responsaveis('').slice(1), $('mPessoa').value);
   opcoes($('hPessoa'), [['', 'Todas as pessoas'], ...dados.usuarios.map(u => [u.email, u.nome])], $('hPessoa').value);
 
   const versoes = dados.versoes.map((v, i) => [v, i + 1]);
@@ -138,12 +194,19 @@ function desenharGrade() {
       if (a.livre) {
         campo = el('textarea', { rows: 1, value: valor, maxLength: 1000 });
       } else {
-        campo = el('select', { className: valor === 'Não fazemos' ? 'nao' : '' });
-        opcoes(campo, [['', '—'], ...dados.pessoas.map(p => [p.nome, p.nome])], valor);
+        campo = el('select', { className: valor === 'Não fazemos' ? 'nao' : valor.startsWith('Ederson ') ? 'divisao' : '' });
+        opcoes(campo, responsaveis(valor), valor);
       }
       campo.disabled = !editar;
       campo.setAttribute('aria-label', `${a.nome} - ${e.nome}`);
-      campo.onchange = () => salvar([[e.id, a.id, campo.value]]);
+      campo.onchange = async () => {
+        let novo = campo.value;
+        if (!a.livre && novo === DIVIDIR) {
+          novo = await pedirDivisao(`${e.nome} · ${a.nome}`, valor);
+          if (novo === null) { campo.value = valor; return; }
+        }
+        await salvar([[e.id, a.id, novo]]);
+      };
 
       const resp = dados.respostas.get(chave);
       const td = el('td', {}, campo);
@@ -197,6 +260,8 @@ function desenharHistorico() {
     .map(t => el('th', { textContent: t })));
   const acao = h => h.tipo === 'confirmou' ? 'Confirmou o preenchimento'
     : h.tipo === 'reabriu' ? 'Reabriu ' + nomeDe(h.alvo)
+    : h.tipo === 'liberou' ? 'Liberou as analistas'
+    : h.tipo === 'voltou' ? 'Voltou para a etapa dos assistentes'
     : sobrescreveu(h) ? 'Alterou o de ' + nomeDe(h.autor_anterior) : h.autor_anterior ? 'Corrigiu o próprio' : 'Preencheu';
 
   $('hist').replaceChildren(el('thead', {}, cab), el('tbody', {}, ...lista.map(h =>
@@ -242,10 +307,26 @@ async function reabrir(u) {
   await atualizar();
 }
 
-function aplicarEmMassa() {
-  const a = $('mAtividade').value, pessoa = $('mPessoa').value;
+async function liberar(sim) {
+  const pendentes = dados.usuarios.filter(u => u.papel === 'assistente' && !u.confirmado_em).map(u => u.nome).join(' e ');
+  const texto = sim
+    ? `${pendentes} ainda não confirmou. Liberar as analistas mesmo assim? Os assistentes deixam de editar.`
+    : 'Voltar para a etapa dos assistentes? As analistas deixam de editar.';
+  if (!confirm(texto)) return;
+  try { await rpc('atv_liberar', { p_liberar: sim }); } catch (erro) { alert(erro.message); }
+  await atualizar();
+}
+
+async function aplicarEmMassa() {
+  const a = $('mAtividade').value;
+  let pessoa = $('mPessoa').value;
   const alvos = visiveis().filter(e => !valorDe(e.id, a)).map(e => [e.id, a, pessoa]);
   if (!alvos.length) return alert('Não há campos vazios nessa atividade entre as empresas visíveis.');
+  if (pessoa === DIVIDIR) {
+    pessoa = await pedirDivisao(`${alvos.length} empresas · ${atividade(a).nome}`, '');
+    if (pessoa === null) return;
+    alvos.forEach(alvo => { alvo[2] = pessoa; });
+  }
   if (confirm(`Preencher ${alvos.length} empresas com ${pessoa} em "${atividade(a).nome}"?`)) salvar(alvos);
 }
 
@@ -334,7 +415,7 @@ for (const id of ['hPessoa', 'hSobre']) $(id).onchange = desenharHistorico;
 // traz o que os outros fizeram, sem atropelar quem está digitando
 setInterval(() => {
   const digitando = ['SELECT', 'TEXTAREA', 'INPUT'].includes(document.activeElement?.tagName);
-  if (dados && !ocupado && !digitando && !document.hidden) atualizar().catch(() => {});
+  if (dados && !ocupado && !digitando && !document.hidden && !document.querySelector('dialog[open]')) atualizar().catch(() => {});
 }, 30000);
 
 if (sessao) entrar().catch(limparSessao);
