@@ -223,6 +223,7 @@ function desenharGrade() {
 
       const resp = dados.respostas.get(chave);
       const td = el('td', {}, campo);
+      td.dataset.valor = valor;
       if (tipo === 'v') return td;
       if (resp) td.title = `${nomeDe(resp.atualizado_por)} em ${quando(resp.atualizado_em)}`;
       if (tipo === 'd') {
