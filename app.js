@@ -12,7 +12,7 @@ async function chamar(funcao, corpo) {
     method: 'POST',
     headers: { apikey: CONFIG.chave, 'Content-Type': 'application/json' },
     body: JSON.stringify(corpo),
-  });
+  }).catch(() => { throw new Error('Sem conexão. Nada foi salvo; confira a internet e tente de novo.'); });
   const texto = await r.text();
   const json = texto ? JSON.parse(texto) : null;
   if (!r.ok) {
@@ -326,6 +326,7 @@ async function salvar(mudancas) {
     }
   } catch (erro) {
     alert(erro.message);
+    if (dados) desenharGrade();   // volta a mostrar o que está gravado, mesmo sem rede
   } finally {
     ocupado--;
   }
