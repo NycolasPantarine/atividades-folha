@@ -24,8 +24,11 @@ async function chamar(funcao, corpo) {
 const rpc = (funcao, corpo = {}) => chamar(funcao, { p_token: sessao, ...corpo });
 
 /* ---------- Carga ---------- */
+let pedido = 0;
 async function carregar() {
+  const meu = ++pedido;
   const d = await rpc('atv_dados');
+  if (meu !== pedido || !sessao) return false;
   eu = d.usuarios.find(u => u.email === d.eu);
   const respPor = new Map(d.respostas.map(r => [r.empresa_id + '|' + r.atividade_id, r]));
   const histPor = new Map();
@@ -35,6 +38,7 @@ async function carregar() {
     histPor.get(k).push(h);
   }
   dados = { ...d, respostas: respPor, histPor };
+  return true;
 }
 
 /* ---------- Ajudas ---------- */
@@ -70,7 +74,11 @@ function mudou(e, a) {
 }
 
 function opcoes(select, lista, atual) {
-  select.replaceChildren(...lista.map(([valor, rotulo]) => el('option', { value: valor, textContent: rotulo })));
+  const chave = JSON.stringify(lista);
+  if (select.dataset.chave !== chave) {
+    select.dataset.chave = chave;
+    select.replaceChildren(...lista.map(([valor, rotulo]) => el('option', { value: valor, textContent: rotulo })));
+  }
   if (lista.some(([v]) => v === atual)) select.value = atual;
 }
 
@@ -201,11 +209,12 @@ function desenharGrade() {
       campo.setAttribute('aria-label', `${a.nome} - ${e.nome}`);
       campo.onchange = async () => {
         let novo = campo.value;
+        campo.blur();
         if (!a.livre && novo === DIVIDIR) {
           novo = await pedirDivisao(`${e.nome} · ${a.nome}`, valor);
           if (novo === null) { campo.value = valor; return; }
         }
-        await salvar([[e.id, a.id, novo]]);
+        await salvar([[e.id, a.id, novo, valor]]);
       };
 
       const resp = dados.respostas.get(chave);
@@ -233,10 +242,30 @@ function desenharGrade() {
       return td;
     })));
 
+  visiveis().forEach((e, i) => { linhas[i].dataset.id = e.id; });
   if (!linhas.length) {
     linhas.push(el('tr', {}, el('td', { textContent: tipo === 'd' ? 'Nada mudou depois desta versão.' : 'Nenhuma empresa encontrada.' })));
   }
-  $('grade').replaceChildren(el('thead', {}, cab), el('tbody', {}, ...linhas));
+  aplicarGrade(el('thead', {}, cab), el('tbody', {}, ...linhas));
+}
+
+// troca só as células que mudaram e nunca a que está em uso
+function aplicarGrade(cabecalho, corpo) {
+  const tabela = $('grade');
+  const ids = tb => [...tb.rows].map(r => r.dataset.id).join();
+  const atual = tabela.tBodies[0];
+  if (!atual || ids(atual) !== ids(corpo) || tabela.tHead.textContent !== cabecalho.textContent) {
+    tabela.replaceChildren(cabecalho, corpo);
+    return;
+  }
+  const retrato = td => {
+    const c = td.querySelector('select,textarea');
+    return td.outerHTML + (c ? c.value + c.disabled : '');
+  };
+  [...corpo.rows].forEach((linha, i) => [...linha.cells].forEach((nova, j) => {
+    const velha = atual.rows[i].cells[j];
+    if (!velha.contains(document.activeElement) && retrato(velha) !== retrato(nova)) velha.replaceWith(nova);
+  }));
 }
 
 function frase(h) {
@@ -273,15 +302,14 @@ function desenharHistorico() {
 
 /* ---------- Ações ---------- */
 async function atualizar() {
-  await carregar();
-  desenhar();
+  if (await carregar()) desenhar();
 }
 
 async function salvar(mudancas) {
   ocupado++;
   try {
-    for (const [e, a, valor] of mudancas) {
-      await rpc('atv_salvar', { p_empresa: e, p_atividade: a, p_valor: valor, p_esperado: valorDe(e, a) });
+    for (const [e, a, valor, visto = ''] of mudancas) {
+      await rpc('atv_salvar', { p_empresa: e, p_atividade: a, p_valor: valor, p_esperado: visto });
     }
   } catch (erro) {
     alert(erro.message);
@@ -412,10 +440,21 @@ for (const id of ['fGrupo', 'fVisao']) $(id).onchange = desenharGrade;
 $('fBusca').oninput = desenharGrade;
 for (const id of ['hPessoa', 'hSobre']) $(id).onchange = desenharHistorico;
 
-// traz o que os outros fizeram, sem atropelar quem está digitando
-setInterval(() => {
-  const digitando = ['SELECT', 'TEXTAREA', 'INPUT'].includes(document.activeElement?.tagName);
-  if (dados && !ocupado && !digitando && !document.hidden && !document.querySelector('dialog[open]')) atualizar().catch(() => {});
-}, 30000);
+// Tempo quase real: a cada 5 s pergunta se algo mudou e só então busca os dados.
+let marca = null, verificando = false;
+async function verificar() {
+  if (!dados || ocupado || verificando || document.hidden) return;
+  verificando = true;
+  try {
+    const nova = await rpc('atv_marca');
+    if (nova !== marca && await carregar()) {
+      desenhar();
+      marca = nova;
+    }
+  } catch { /* sem rede: tenta de novo no próximo ciclo */ }
+  verificando = false;
+}
+setInterval(verificar, 5000);
+document.addEventListener('visibilitychange', verificar);
 
 if (sessao) entrar().catch(limparSessao);
