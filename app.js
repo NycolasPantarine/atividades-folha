@@ -173,6 +173,9 @@ function desenhar() {
     ...versoes.filter(([v]) => v.etapa === 1).map(([v, n]) => [`d:${v.id}`, `O que mudou depois da versão ${n}`]),
   ], $('fVisao').value);
 
+  opcoes($('hEmpresa'), [['', 'Todas as empresas'], ...dados.empresas.map(e => [String(e.id), e.nome])], $('hEmpresa').value);
+  opcoes($('hAtividade'), [['', 'Todas as atividades'], ...dados.atividades.map(a => [a.id, a.nome])], $('hAtividade').value);
+
   desenharGrade();
   desenharHistorico();
 }
@@ -279,25 +282,35 @@ function detalhar(e, a) {
   $('detalhe').showModal();
 }
 
-function desenharHistorico() {
-  const pessoa = $('hPessoa').value;
-  const lista = dados.historico
-    .filter(h => (!pessoa || h.feito_por === pessoa) && (!$('hSobre').checked || sobrescreveu(h)))
-    .reverse();
+const COLUNAS_HIST = ['Quando', 'Quem fez', 'O quê', 'Empresa', 'Atividade', 'Antes', 'Preenchido antes por', 'Depois'];
 
-  const cab = el('tr', {}, ...['Quando', 'Quem fez', 'O quê', 'Empresa', 'Atividade', 'Antes', 'Preenchido antes por', 'Depois']
-    .map(t => el('th', { textContent: t })));
-  const acao = h => h.tipo === 'confirmou' ? 'Confirmou o preenchimento'
+// linhas do histórico já filtradas, da mais nova para a mais antiga
+function historicoFiltrado() {
+  const pessoa = $('hPessoa').value, emp = $('hEmpresa').value, ativ = $('hAtividade').value;
+  return dados.historico
+    .filter(h => (!pessoa || h.feito_por === pessoa) &&
+      (!emp || String(h.empresa_id) === emp) &&
+      (!ativ || h.atividade_id === ativ) &&
+      (!$('hSobre').checked || sobrescreveu(h)))
+    .reverse();
+}
+
+function colunas(h) {
+  const acao = h.tipo === 'confirmou' ? 'Confirmou o preenchimento'
     : h.tipo === 'reabriu' ? 'Reabriu ' + nomeDe(h.alvo)
     : h.tipo === 'liberou' ? 'Liberou as analistas'
     : h.tipo === 'voltou' ? 'Voltou para a etapa dos assistentes'
     : sobrescreveu(h) ? 'Alterou o de ' + nomeDe(h.autor_anterior) : h.autor_anterior ? 'Corrigiu o próprio' : 'Preencheu';
+  return [quando(h.feito_em), nomeDe(h.feito_por), acao, empresa(h.empresa_id)?.nome || '',
+    atividade(h.atividade_id)?.nome || '', h.valor_anterior || '', nomeDe(h.autor_anterior), h.valor_novo || ''];
+}
 
-  $('hist').replaceChildren(el('thead', {}, cab), el('tbody', {}, ...lista.map(h =>
-    el('tr', { className: sobrescreveu(h) ? 'sobre' : '' },
-      ...[quando(h.feito_em), nomeDe(h.feito_por), acao(h), empresa(h.empresa_id)?.nome || '',
-          atividade(h.atividade_id)?.nome || '', h.valor_anterior || '', nomeDe(h.autor_anterior), h.valor_novo || '']
-        .map(t => el('td', { textContent: t }))))));
+function desenharHistorico() {
+  const cab = el('tr', {}, ...COLUNAS_HIST.map(t => el('th', { textContent: t })));
+  const linhas = historicoFiltrado().map(h => el('tr', { className: sobrescreveu(h) ? 'sobre' : '' },
+    ...colunas(h).map(t => el('td', { textContent: t }))));
+  if (!linhas.length) linhas.push(el('tr', {}, el('td', { colSpan: COLUNAS_HIST.length, textContent: 'Nada encontrado.' })));
+  $('hist').replaceChildren(el('thead', {}, cab), el('tbody', {}, ...linhas));
 }
 
 /* ---------- Ações ---------- */
@@ -358,9 +371,16 @@ async function aplicarEmMassa() {
   if (confirm(`Preencher ${alvos.length} empresas com ${pessoa} em "${atividade(a).nome}"?`)) salvar(alvos);
 }
 
-function baixarCsv() {
+function salvarCsv(nome, linhas) {
   // o apóstrofo evita que o Excel execute textos começados por = + - @
   const c = v => `"${String(v).replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
+  const blob = new Blob(['\ufeff' + linhas.map(l => l.map(c).join(';')).join('\r\n')], { type: 'text/csv' });
+  const link = el('a', { href: URL.createObjectURL(blob), download: nome });
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+function baixarCsv() {
   const { tipo, versao } = visao();
   const linhas = tipo === 'd'
     ? [['Grupo', 'Empresa', 'Atividade', 'Antes', 'Depois', 'Quem mudou'],
@@ -372,10 +392,7 @@ function baixarCsv() {
     : [['Grupos', 'Empresa', ...dados.atividades.map(a => a.nome)],
       ...dados.empresas.map(e => [e.grupo, e.nome, ...dados.atividades.map(a =>
         tipo === 'v' ? versao.dados[e.id + '|' + a.id] || '' : valorDe(e.id, a.id))])];
-  const blob = new Blob(['\ufeff' + linhas.map(l => l.map(c).join(';')).join('\r\n')], { type: 'text/csv' });
-  const link = el('a', { href: URL.createObjectURL(blob), download: 'atividades.csv' });
-  link.click();
-  URL.revokeObjectURL(link.href);
+  salvarCsv('atividades.csv', linhas);
 }
 
 function mostrar(logado) {
@@ -434,11 +451,12 @@ $('sair').onclick = sair;
 $('confirmar').onclick = confirmar;
 $('mAplicar').onclick = aplicarEmMassa;
 $('csv').onclick = baixarCsv;
+$('hCsv').onclick = () => salvarCsv('historico.csv', [COLUNAS_HIST, ...historicoFiltrado().map(colunas)]);
 $('abaGrade').onclick = () => mostrarAba(false);
 $('abaHist').onclick = () => mostrarAba(true);
 for (const id of ['fGrupo', 'fVisao']) $(id).onchange = desenharGrade;
 $('fBusca').oninput = desenharGrade;
-for (const id of ['hPessoa', 'hSobre']) $(id).onchange = desenharHistorico;
+for (const id of ['hPessoa', 'hEmpresa', 'hAtividade', 'hSobre']) $(id).onchange = desenharHistorico;
 
 // Tempo quase real: a cada 5 s pergunta se algo mudou e só então busca os dados.
 let marca = null, verificando = false;
