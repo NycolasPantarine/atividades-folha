@@ -1,0 +1,340 @@
+'use strict';
+
+const $ = id => document.getElementById(id);
+let sessao = sessionStorage.getItem('atv_token');
+let dados = null;   // tudo que veio do banco
+let eu = null;
+let ocupado = 0;    // gravações em andamento
+
+/* ---------- API do Supabase ---------- */
+async function chamar(funcao, corpo) {
+  const r = await fetch(`${CONFIG.url}/rest/v1/rpc/${funcao}`, {
+    method: 'POST',
+    headers: { apikey: CONFIG.chave, 'Content-Type': 'application/json' },
+    body: JSON.stringify(corpo),
+  });
+  const texto = await r.text();
+  const json = texto ? JSON.parse(texto) : null;
+  if (!r.ok) {
+    if (json?.message?.startsWith('Sessão expirada')) limparSessao();
+    throw new Error(json?.message || 'Erro ' + r.status);
+  }
+  return json;
+}
+const rpc = (funcao, corpo = {}) => chamar(funcao, { p_token: sessao, ...corpo });
+
+/* ---------- Carga ---------- */
+async function carregar() {
+  const d = await rpc('atv_dados');
+  eu = d.usuarios.find(u => u.email === d.eu);
+  const respPor = new Map(d.respostas.map(r => [r.empresa_id + '|' + r.atividade_id, r]));
+  const histPor = new Map();
+  for (const h of d.historico.filter(h => h.tipo === 'alteracao')) {
+    const k = h.empresa_id + '|' + h.atividade_id;
+    if (!histPor.has(k)) histPor.set(k, []);
+    histPor.get(k).push(h);
+  }
+  dados = { ...d, respostas: respPor, histPor };
+}
+
+/* ---------- Ajudas ---------- */
+function el(tag, props = {}, ...filhos) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...filhos);
+  return e;
+}
+const nomeDe = email => dados.usuarios.find(u => u.email === email)?.nome || email || '';
+const quando = iso => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+const etapa = () => dados.usuarios.some(u => u.papel === 'assistente' && !u.confirmado_em) ? 1 : 2;
+const sobrescreveu = h => h.autor_anterior && h.autor_anterior !== h.feito_por;
+const atividade = id => dados.atividades.find(a => a.id === id);
+const empresa = id => dados.empresas.find(e => e.id === id);
+const valorDe = (e, a) => dados.respostas.get(e + '|' + a)?.valor || '';
+
+function possoEditar() {
+  if (eu.papel === 'master') return true;
+  if (eu.confirmado_em) return false;
+  return eu.papel === 'assistente' ? etapa() === 1 : etapa() === 2;
+}
+
+const NOME_ETAPA = { 1: 'Ederson e Talita', 2: 'Analistas' };
+
+// visão escolhida: atual, uma versão salva (v:id) ou o que mudou desde uma versão (d:id)
+function visao() {
+  const [tipo, id] = $('fVisao').value.split(':');
+  return { tipo: tipo || 'atual', versao: dados.versoes.find(v => v.id === Number(id)) };
+}
+function mudou(e, a) {
+  const { tipo, versao } = visao();
+  return tipo === 'd' && (versao.dados[e + '|' + a] || '') !== valorDe(e, a);
+}
+
+function opcoes(select, lista, atual) {
+  select.replaceChildren(...lista.map(([valor, rotulo]) => el('option', { value: valor, textContent: rotulo })));
+  if (lista.some(([v]) => v === atual)) select.value = atual;
+}
+
+/* ---------- Telas ---------- */
+function desenhar() {
+  $('quem').textContent = `${eu.nome} (${eu.papel})`;
+
+  const chips = dados.usuarios.filter(u => u.papel !== 'master').map(u => {
+    const c = el('span', { className: 'chip' + (u.confirmado_em ? ' ok' : '') },
+      `${u.nome}: ${u.confirmado_em ? 'confirmou em ' + quando(u.confirmado_em) : 'pendente'}`);
+    if (u.confirmado_em && eu.papel === 'master') {
+      c.append(el('button', { type: 'button', textContent: 'reabrir', onclick: () => reabrir(u) }));
+    }
+    return c;
+  });
+  $('status').replaceChildren(el('strong', { textContent: etapa() === 1 ? 'Etapa 1: assistentes' : 'Etapa 2: analistas' }), ...chips);
+
+  let aviso = '';
+  if (eu.confirmado_em) aviso = 'Você confirmou seu preenchimento. A tela está só para leitura.';
+  else if (eu.papel === 'analista' && etapa() === 1) aviso = 'Aguardando Ederson e Talita confirmarem. Por enquanto, só leitura.';
+  else if (eu.papel === 'assistente' && etapa() === 2) aviso = 'A etapa dos assistentes foi encerrada.';
+  $('aviso').textContent = aviso;
+  $('aviso').hidden = !aviso;
+
+  $('confirmar').hidden = eu.papel === 'master' || !possoEditar();
+
+  const grupos = [...new Set(dados.empresas.map(e => e.grupo))];
+  opcoes($('fGrupo'), [['', 'Todos os grupos'], ...grupos.map(g => [g, g])], $('fGrupo').value);
+  opcoes($('mAtividade'), dados.atividades.filter(a => !a.livre).map(a => [a.id, a.nome]), $('mAtividade').value);
+  opcoes($('mPessoa'), dados.pessoas.map(p => [p.nome, p.nome]), $('mPessoa').value);
+  opcoes($('hPessoa'), [['', 'Todas as pessoas'], ...dados.usuarios.map(u => [u.email, u.nome])], $('hPessoa').value);
+
+  const versoes = dados.versoes.map((v, i) => [v, i + 1]);
+  opcoes($('fVisao'), [['atual', 'Como está agora'],
+    ...versoes.map(([v, n]) => [`v:${v.id}`, `Versão ${n}: ${NOME_ETAPA[v.etapa]} (${quando(v.criada_em)})`]),
+    ...versoes.filter(([v]) => v.etapa === 1).map(([v, n]) => [`d:${v.id}`, `O que mudou depois da versão ${n}`]),
+  ], $('fVisao').value);
+
+  desenharGrade();
+  desenharHistorico();
+}
+
+function visiveis() {
+  const grupo = $('fGrupo').value;
+  const busca = $('fBusca').value.trim().toLowerCase();
+  return dados.empresas.filter(e =>
+    (!grupo || e.grupo === grupo) &&
+    (!busca || e.nome.toLowerCase().includes(busca)) &&
+    (visao().tipo !== 'd' || dados.atividades.some(a => mudou(e.id, a.id))));
+}
+
+function desenharGrade() {
+  const { tipo, versao } = visao();
+  const editar = possoEditar() && tipo === 'atual';
+  $('massa').hidden = !editar;
+  const cab = el('tr', {}, el('th', { textContent: 'Empresa / Grupo' }),
+    ...dados.atividades.map(a => el('th', { textContent: a.nome })));
+
+  const linhas = visiveis().map(e => el('tr', {},
+    el('td', {}, el('strong', { textContent: e.nome }), el('small', { textContent: e.grupo })),
+    ...dados.atividades.map(a => {
+      const chave = e.id + '|' + a.id;
+      const valor = tipo === 'v' ? versao.dados[chave] || '' : valorDe(e.id, a.id);
+      let campo;
+      if (a.livre) {
+        campo = el('textarea', { rows: 1, value: valor, maxLength: 1000 });
+      } else {
+        campo = el('select', { className: valor === 'Não fazemos' ? 'nao' : '' });
+        opcoes(campo, [['', '—'], ...dados.pessoas.map(p => [p.nome, p.nome])], valor);
+      }
+      campo.disabled = !editar;
+      campo.setAttribute('aria-label', `${a.nome} - ${e.nome}`);
+      campo.onchange = () => salvar([[e.id, a.id, campo.value]]);
+
+      const resp = dados.respostas.get(chave);
+      const td = el('td', {}, campo);
+      if (tipo === 'v') return td;
+      if (resp) td.title = `${nomeDe(resp.atualizado_por)} em ${quando(resp.atualizado_em)}`;
+      if (tipo === 'd') {
+        if (mudou(e.id, a.id)) {
+          td.className = 'mudou';
+          td.append(el('small', { className: 'troca',
+            textContent: `Era ${versao.dados[chave] || 'vazio'} · ${nomeDe(resp?.atualizado_por)} mudou` }));
+        }
+        return td;
+      }
+      const trocas = (dados.histPor.get(chave) || []).filter(sobrescreveu);
+      if (trocas.length) {
+        const ultima = trocas.at(-1);
+        td.className = 'mudou';
+        td.append(el('button', {
+          type: 'button',
+          textContent: `${nomeDe(ultima.feito_por)} alterou ${nomeDe(ultima.autor_anterior)}`,
+          onclick: () => detalhar(e, a),
+        }));
+      }
+      return td;
+    })));
+
+  if (!linhas.length) {
+    linhas.push(el('tr', {}, el('td', { textContent: tipo === 'd' ? 'Nada mudou depois desta versão.' : 'Nenhuma empresa encontrada.' })));
+  }
+  $('grade').replaceChildren(el('thead', {}, cab), el('tbody', {}, ...linhas));
+}
+
+function frase(h) {
+  return `${quando(h.feito_em)} · ${nomeDe(h.feito_por)}: ${h.valor_anterior || 'vazio'} → ${h.valor_novo || 'vazio'}` +
+    (h.autor_anterior ? ` (antes preenchido por ${nomeDe(h.autor_anterior)})` : '');
+}
+
+function detalhar(e, a) {
+  $('detalheTexto').replaceChildren(el('h3', { textContent: `${e.nome} · ${a.nome}` }),
+    el('ul', {}, ...(dados.histPor.get(e.id + '|' + a.id) || []).map(h => el('li', { textContent: frase(h) }))));
+  $('detalhe').showModal();
+}
+
+function desenharHistorico() {
+  const pessoa = $('hPessoa').value;
+  const lista = dados.historico
+    .filter(h => (!pessoa || h.feito_por === pessoa) && (!$('hSobre').checked || sobrescreveu(h)))
+    .reverse();
+
+  const cab = el('tr', {}, ...['Quando', 'Quem fez', 'O quê', 'Empresa', 'Atividade', 'Antes', 'Preenchido antes por', 'Depois']
+    .map(t => el('th', { textContent: t })));
+  const acao = h => h.tipo === 'confirmou' ? 'Confirmou o preenchimento'
+    : h.tipo === 'reabriu' ? 'Reabriu ' + nomeDe(h.alvo)
+    : sobrescreveu(h) ? 'Alterou o de ' + nomeDe(h.autor_anterior) : h.autor_anterior ? 'Corrigiu o próprio' : 'Preencheu';
+
+  $('hist').replaceChildren(el('thead', {}, cab), el('tbody', {}, ...lista.map(h =>
+    el('tr', { className: sobrescreveu(h) ? 'sobre' : '' },
+      ...[quando(h.feito_em), nomeDe(h.feito_por), acao(h), empresa(h.empresa_id)?.nome || '',
+          atividade(h.atividade_id)?.nome || '', h.valor_anterior || '', nomeDe(h.autor_anterior), h.valor_novo || '']
+        .map(t => el('td', { textContent: t }))))));
+}
+
+/* ---------- Ações ---------- */
+async function atualizar() {
+  await carregar();
+  desenhar();
+}
+
+async function salvar(mudancas) {
+  ocupado++;
+  try {
+    for (const [e, a, valor] of mudancas) {
+      await rpc('atv_salvar', { p_empresa: e, p_atividade: a, p_valor: valor, p_esperado: valorDe(e, a) });
+    }
+  } catch (erro) {
+    alert(erro.message);
+  } finally {
+    ocupado--;
+  }
+  if (!ocupado) await atualizar().catch(erro => alert(erro.message));
+}
+
+async function confirmar() {
+  const vazios = dados.empresas.reduce((n, e) =>
+    n + dados.atividades.filter(a => !a.livre && !valorDe(e.id, a.id)).length, 0);
+  const texto = (vazios ? `Há ${vazios} campos vazios. Eles podem ficar assim. ` : '') +
+    'Depois de confirmar, só um master consegue reabrir. Confirmar?';
+  if (!confirm(texto)) return;
+  try { await rpc('atv_confirmar'); } catch (erro) { alert(erro.message); }
+  await atualizar();
+}
+
+async function reabrir(u) {
+  if (!confirm(`Reabrir o preenchimento de ${u.nome}?`)) return;
+  try { await rpc('atv_reabrir', { p_email: u.email }); } catch (erro) { alert(erro.message); }
+  await atualizar();
+}
+
+function aplicarEmMassa() {
+  const a = $('mAtividade').value, pessoa = $('mPessoa').value;
+  const alvos = visiveis().filter(e => !valorDe(e.id, a)).map(e => [e.id, a, pessoa]);
+  if (!alvos.length) return alert('Não há campos vazios nessa atividade entre as empresas visíveis.');
+  if (confirm(`Preencher ${alvos.length} empresas com ${pessoa} em "${atividade(a).nome}"?`)) salvar(alvos);
+}
+
+function baixarCsv() {
+  // o apóstrofo evita que o Excel execute textos começados por = + - @
+  const c = v => `"${String(v).replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
+  const { tipo, versao } = visao();
+  const linhas = tipo === 'd'
+    ? [['Grupo', 'Empresa', 'Atividade', 'Antes', 'Depois', 'Quem mudou'],
+      ...dados.empresas.flatMap(e => dados.atividades.filter(a => mudou(e.id, a.id)).map(a => {
+        const chave = e.id + '|' + a.id;
+        return [e.grupo, e.nome, a.nome, versao.dados[chave] || '', valorDe(e.id, a.id),
+          nomeDe(dados.respostas.get(chave)?.atualizado_por)];
+      }))]
+    : [['Grupos', 'Empresa', ...dados.atividades.map(a => a.nome)],
+      ...dados.empresas.map(e => [e.grupo, e.nome, ...dados.atividades.map(a =>
+        tipo === 'v' ? versao.dados[e.id + '|' + a.id] || '' : valorDe(e.id, a.id))])];
+  const blob = new Blob(['\ufeff' + linhas.map(l => l.map(c).join(';')).join('\r\n')], { type: 'text/csv' });
+  const link = el('a', { href: URL.createObjectURL(blob), download: 'atividades.csv' });
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+function mostrar(logado) {
+  $('login').hidden = logado;
+  $('app').hidden = !logado;
+}
+
+function mostrarAba(historico) {
+  $('telaGrade').hidden = historico;
+  $('telaHist').hidden = !historico;
+  $('abaGrade').classList.toggle('ativa', !historico);
+  $('abaHist').classList.toggle('ativa', historico);
+}
+
+function limparSessao() {
+  sessionStorage.removeItem('atv_token');
+  sessao = dados = eu = null;
+  $('campoSenha').hidden = true;
+  $('senha').value = '';
+  mostrarAba(false);
+  mostrar(false);
+}
+
+function sair() {
+  rpc('atv_sair').catch(() => {});
+  $('fVisao').value = 'atual';
+  limparSessao();
+}
+
+async function entrar() {
+  await atualizar();
+  mostrar(true);
+}
+
+$('login').onsubmit = async ev => {
+  ev.preventDefault();
+  $('erroLogin').textContent = '';
+  try {
+    const r = await chamar('atv_entrar', { p_email: $('email').value.trim(), p_senha: $('senha').value || null });
+    if (r.precisa_senha) {
+      $('campoSenha').hidden = false;
+      $('senha').focus();
+      return;
+    }
+    if (r.erro) throw new Error(r.erro);
+    sessao = r.token;
+    sessionStorage.setItem('atv_token', sessao);
+    $('senha').value = '';
+    await entrar();
+  } catch (erro) {
+    $('erroLogin').textContent = erro.message;
+  }
+};
+$('email').oninput = () => { $('campoSenha').hidden = true; $('senha').value = ''; };
+$('sair').onclick = sair;
+$('confirmar').onclick = confirmar;
+$('mAplicar').onclick = aplicarEmMassa;
+$('csv').onclick = baixarCsv;
+$('abaGrade').onclick = () => mostrarAba(false);
+$('abaHist').onclick = () => mostrarAba(true);
+for (const id of ['fGrupo', 'fVisao']) $(id).onchange = desenharGrade;
+$('fBusca').oninput = desenharGrade;
+for (const id of ['hPessoa', 'hSobre']) $(id).onchange = desenharHistorico;
+
+// traz o que os outros fizeram, sem atropelar quem está digitando
+setInterval(() => {
+  const digitando = ['SELECT', 'TEXTAREA', 'INPUT'].includes(document.activeElement?.tagName);
+  if (dados && !ocupado && !digitando && !document.hidden) atualizar().catch(() => {});
+}, 30000);
+
+if (sessao) entrar().catch(limparSessao);
