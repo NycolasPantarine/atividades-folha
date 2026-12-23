@@ -36,19 +36,28 @@ const quemFaz = (c, a) => c.e ? partes(valorDe(c.e.id, a)) : [];
 const textoQuem = (c, a) => (c.e && valorDe(c.e.id, a)) || '(vazio)';
 const fracao = (c, a, pessoa) => quemFaz(c, a).reduce((s, [p, f]) => s + (p === pessoa ? f : 0), 0);
 
+// de quais atividades vem cada número
+const ORIGEM = { adm: ['a01', 'a02'], resc: ['a10', 'a11'], fer: ['a03', 'a04'], col: ['a12', 'a09'], afa: ['a05'] };
+const NOMES = { adm: 'Admissões', resc: 'Rescisões', fer: 'Férias', col: 'Colaboradores', afa: 'Afastados' };
+// com uma pessoa escolhida, só entra o que ela faz (dividida: pela porcentagem)
+const peso = (c, campo, pessoa) => pessoa ? Math.max(...ORIGEM[campo].map(a => fracao(c, a, pessoa))) : 1;
+
 // uma ficha por cliente: resumo em frase, quem faz cada atividade e os números mês a mês
-function ficha(c) {
-  const atividades = dados.atividades.filter(a => !a.livre);
-  const linhas = [['Admissões', c.adm], ['Rescisões', c.resc], ['Férias', c.fer], ['Colaboradores', c.col], ['Afastados', c.afa]];
+function ficha(c, pessoa) {
+  const atividades = dados.atividades.filter(a => !a.livre && (!pessoa || fracao(c, a.id, pessoa) > 0));
+  const campos = Object.keys(ORIGEM).filter(k => c[k] && peso(c, k, pessoa) > 0);
+  const eventos = campos.filter(k => ['adm', 'resc', 'fer'].includes(k)).map(k => `${num(media(c[k]))} ${NOMES[k].toLowerCase()}`);
+  const mensais = [['a06', 'a07', 'a08'], ['a12'], ['a09']]
+    .map((ids, i) => ids.some(a => quemFaz(c, a).some(([p]) => !pessoa || p === pessoa)) && ['benefícios', 'folha', 'ponto'][i]).filter(Boolean);
+  const frase = [eventos.length ? `Por mês, em média: ${eventos.join(', ')}.` : '',
+    mensais.length ? `1 vez por mês: ${mensais.join(', ')}.` : ''].filter(Boolean).join(' ');
   const celula = v => el('td', { className: v ? 'num' : 'num zero', textContent: v === null ? '—' : num(v) });
   return el('article', { className: 'ficha' },
     el('h4', {}, c.rotulo, el('small', { textContent: c.grupo })),
-    el('p', { textContent: c.semDado ? 'Sem dados nos relatórios.' :
-      `Por mês, em média: ${num(media(c.adm))} admissões, ${num(media(c.resc))} rescisões e ${num(media(c.fer))} férias. Benefícios, folha e ponto: 1 vez.` }),
+    el('p', { textContent: c.semDado ? 'Sem dados nos relatórios.' : frase }),
     el('dl', {}, ...atividades.map(a => el('div', {}, el('dt', { textContent: a.nome }), el('dd', { textContent: textoQuem(c, a.id) })))),
-    ...(c.semDado ? [] : [tabelaPainel(['2026', ...MESES, 'Média'],
-      linhas.filter(([, v]) => v).map(([nome, v]) => [nome, ...v.map(celula), el('td', { className: 'num media', textContent: num(media(v)) })]), ''),
-      ...(c.col ? [] : [el('small', { textContent: 'Os relatórios deste cliente não trazem colaboradores nem afastados.' })])]));
+    ...(campos.length ? [tabelaPainel(['2026', ...MESES, 'Média'],
+      campos.map(k => [NOMES[k], ...c[k].map(celula), el('td', { className: 'num media', textContent: num(media(c[k])) })]), '')] : []));
 }
 
 function desenharVolumetria() {
@@ -66,11 +75,13 @@ function desenharVolumetria() {
   const numero = (rotulo, valor, nota) => el('div', { className: 'numero' },
     el('small', { textContent: rotulo }), el('strong', { textContent: valor }), el('small', { textContent: nota }));
 
-  // atividades nas linhas e pessoas nas colunas: cabe na tela sem rolar para o lado
-  const porAtividade = DEMANDA.map(([nome, ativ, peso]) => [nome, ...pessoas.map(p => {
-    const v = somaDe(c => [ativ].flat().reduce((s, a) => s + fracao(c, a, p) * peso(c), 0));
-    return td(v ? num(v) : '·');
-  })]);
+  // uma caixa por pessoa, só com o que ela faz
+  const caixas = pessoas.map(p => {
+    const itens = DEMANDA.map(([nome, ativ, vezes]) =>
+      [nome, somaDe(c => [ativ].flat().reduce((s, a) => s + fracao(c, a, p) * vezes(c), 0))]).filter(([, v]) => v);
+    return el('div', { className: 'ficha' }, el('h4', { textContent: p }),
+      el('dl', {}, ...itens.map(([nome, v]) => el('div', {}, el('dt', { textContent: nome }), el('dd', { textContent: num(v) })))));
+  });
   const volume = c => media(c.fer) + media(c.adm) + media(c.resc);
   const ordenados = [...comDado].sort((a, b) => volume(b) - volume(a)).concat(clientes.filter(c => c.semDado));
 
@@ -85,27 +96,30 @@ function desenharVolumetria() {
     return v.length ? v.reduce((t, c) => t + c[campo][i] * peso(c), 0) : null;
   });
 
+  const porMes = pessoas.map(p => {
+    const lista = comDado.filter(c => fracao(c, ativMetrica, p) > 0);
+    return { nome: p, valores: somaMes(lista, c => fracao(c, ativMetrica, p)), qtd: lista.length };
+  }).filter(l => l.qtd);
+  const totais = ['adm', 'resc', 'fer', 'col', 'afa']
+    .map(k => [k, somaDe(c => media(c[k]) * peso(c, k, pessoaFiltro))])
+    .filter(([, v]) => v || !pessoaFiltro);
+
   $('volumetria').replaceChildren(
     el('div', { className: 'numeros' },
-      numero('Clientes com dados', comDado.length, `${clientes.length - comDado.length} sem dados`),
-      numero('Admissões por mês', num(somaDe(c => media(c.adm))), 'média de 2026'),
-      numero('Rescisões por mês', num(somaDe(c => media(c.resc))), 'média de 2026'),
-      numero('Férias por mês', num(somaDe(c => media(c.fer))), 'média de 2026'),
-      numero('Colaboradores', num(somaDe(c => media(c.col))), 'onde o relatório informa'),
-      numero('Afastados', num(somaDe(c => media(c.afa))), 'onde o relatório informa')),
+      numero(pessoaFiltro ? `Clientes de ${pessoaFiltro}` : 'Clientes com dados', comDado.length, `${clientes.length - comDado.length} sem dados`),
+      ...totais.map(([k, v]) => numero(k === 'col' || k === 'afa' ? NOMES[k] : `${NOMES[k]} por mês`, num(v),
+        k === 'col' || k === 'afa' ? 'onde o relatório informa' : 'média de 2026'))),
 
-    quadro('Demanda média por mês, por quem faz', 'Quantas vezes por mês cada pessoa faz cada coisa. Atividade dividida conta pela porcentagem. Benefícios, folha e ponto contam 1 vez por cliente.',
-      tabelaPainel(['Por mês', ...pessoas], porAtividade, 'Nada com esses filtros.')),
+    quadro('Demanda média por mês, por quem faz', 'Só aparece o que a pessoa faz. Atividade dividida conta pela porcentagem. Benefícios, folha e ponto contam 1 vez por cliente.',
+      el('div', { className: 'caixas' }, ...caixas)),
 
-    quadro(`${nomeMetrica} mês a mês, por pessoa`, `2026. Responsável pela atividade “${atividade(ativMetrica).nome}”.`,
-      mensal('Pessoa', pessoas.map(p => {
-        const lista = comDado.filter(c => fracao(c, ativMetrica, p) > 0);
-        return { nome: p, valores: somaMes(lista, c => fracao(c, ativMetrica, p)), qtd: lista.length };
-      }).filter(l => l.qtd))),
+    ...(porMes.length ? [quadro(`${nomeMetrica} mês a mês, por pessoa`, `2026. Responsável pela atividade “${atividade(ativMetrica).nome}”.`,
+      mensal('Pessoa', porMes))] : []),
 
     el('section', {}, el('h3', { textContent: 'Cliente por cliente' }),
-      el('p', { textContent: 'Do maior volume para o menor. “—” = sem informação no mês. Férias com casas decimais são estimativa. Use os filtros acima para ver um cliente, grupo ou pessoa.' }),
-      ...ordenados.map(ficha)));
+      el('p', { textContent: (pessoaFiltro ? `Somente o que ${pessoaFiltro} faz em cada cliente. ` : 'Do maior volume para o menor. ') +
+        '“—” = sem informação no mês. Férias com casas decimais são estimativa.' }),
+      ...ordenados.map(c => ficha(c, pessoaFiltro))));
 }
 
 async function abrirVolumetria() {
@@ -125,4 +139,4 @@ $('vCsv').onclick = () => volumetria && salvarCsv('volumetria.csv', [
   ['Cliente', 'Grupo', 'Informação', ...MESES, 'Média', 'Quem faz'],
   ...clientesVolumetria().filter(c => !c.semDado).flatMap(c => [
     ['Admissões', c.adm, 'a01'], ['Rescisões', c.resc, 'a10'], ['Férias', c.fer, 'a04'], ['Colaboradores', c.col, 'a12'], ['Afastados', c.afa, 'a05'],
-  ].filter(([, v]) => v).map(([nome, v, a]) => [c.rotulo, c.grupo, nome, ...v.map(n => n ?? ''), num(media(v)), textoQuem(c, a)]))]);
+  ].filter(([, v, a]) => v && (!$('vPessoa').value || peso(c, a === 'a01' ? 'adm' : a === 'a10' ? 'resc' : a === 'a04' ? 'fer' : a === 'a12' ? 'col' : 'afa', $('vPessoa').value) > 0)).map(([nome, v, a]) => [c.rotulo, c.grupo, nome, ...v.map(n => n ?? ''), num(media(v)), textoQuem(c, a)]))]);

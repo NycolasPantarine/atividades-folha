@@ -78,6 +78,8 @@
   .ficha dl div { display:flex; justify-content:space-between; gap:10px; border-bottom:1px solid var(--borda); padding:3px 0; }
   .ficha dt { color:var(--suave); }
   .ficha dd { margin:0; font-weight:600; text-align:right; }
+  .caixas { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:0 12px; }
+  .caixas .ficha dl { grid-template-columns:1fr; margin:8px 0 0; }
   .ficha table { width:100%; min-width:0; }
   .ficha th, .ficha td { min-width:0; padding:4px 3px; text-align:right; font-size:13px; font-variant-numeric:tabular-nums; }
   .ficha th:first-child, .ficha td:first-child { text-align:left; padding-left:6px; }
