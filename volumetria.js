@@ -2,7 +2,8 @@
 // Volumetria e demanda (só masters). Os totais vêm do banco; o responsável é o que está na grade agora.
 
 const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
-const METRICAS = { fer: ['Férias', 'a04'], adm: ['Admissões', 'a01'], resc: ['Rescisões', 'a10'] };
+// quadros mensais: número, título e a atividade que define o responsável
+const METRICAS = [['adm', 'Admissões', 'a01'], ['resc', 'Rescisões', 'a10'], ['fer', 'Férias', 'a04']];
 let volumetria = null;
 
 const media = v => { const x = (v || []).filter(n => n !== null); return x.length ? x.reduce((a, b) => a + b, 0) / x.length : 0; };
@@ -63,8 +64,6 @@ function ficha(c, pessoa) {
 function desenharVolumetria() {
   if ($('telaVolumetria').hidden || !volumetria) return;
   const pessoaFiltro = $('vPessoa').value;
-  const [nomeMetrica, ativMetrica] = METRICAS[$('vMetrica').value];
-  const campo = $('vMetrica').value;
   const atividades = DEMANDA.flatMap(d => d[1]);
   const clientes = clientesVolumetria()
     .filter(c => !pessoaFiltro || atividades.some(a => fracao(c, a, pessoaFiltro) > 0));
@@ -91,15 +90,17 @@ function desenharVolumetria() {
       ...l.valores.map((v, i) => v === null ? td('—') : calor(v, maximo, `${l.nome}, ${MESES[i]}: ${num(v)}`)),
       td(num(media(l.valores)))]), 'Nada com esses filtros.');
   };
-  const somaMes = (lista, peso) => MESES.map((_, i) => {
-    const v = lista.filter(c => c[campo][i] !== null);
-    return v.length ? v.reduce((t, c) => t + c[campo][i] * peso(c), 0) : null;
-  });
-
-  const porMes = pessoas.map(p => {
-    const lista = comDado.filter(c => fracao(c, ativMetrica, p) > 0);
-    return { nome: p, valores: somaMes(lista, c => fracao(c, ativMetrica, p)), qtd: lista.length };
-  }).filter(l => l.qtd);
+  const quadrosMensais = METRICAS.map(([campo, nome, ativ]) => {
+    const linhas = pessoas.map(p => {
+      const lista = comDado.filter(c => fracao(c, ativ, p) > 0);
+      const valores = MESES.map((_, i) => {
+        const v = lista.filter(c => c[campo][i] !== null);
+        return v.length ? v.reduce((t, c) => t + c[campo][i] * fracao(c, ativ, p), 0) : null;
+      });
+      return { nome: p, valores, qtd: lista.length };
+    }).filter(l => l.qtd);
+    return linhas.length && quadro(`${nome} mês a mês, por pessoa`, `2026. Responsável pela atividade “${atividade(ativ).nome}”.`, mensal('Pessoa', linhas));
+  }).filter(Boolean);
   const totais = ['adm', 'resc', 'fer', 'col', 'afa']
     .map(k => [k, somaDe(c => media(c[k]) * peso(c, k, pessoaFiltro))])
     .filter(([, v]) => v || !pessoaFiltro);
@@ -113,8 +114,7 @@ function desenharVolumetria() {
     quadro('Demanda média por mês, por quem faz', 'Só aparece o que a pessoa faz. Atividade dividida conta pela porcentagem. Benefícios, folha e ponto contam 1 vez por cliente.',
       el('div', { className: 'caixas' }, ...caixas)),
 
-    ...(porMes.length ? [quadro(`${nomeMetrica} mês a mês, por pessoa`, `2026. Responsável pela atividade “${atividade(ativMetrica).nome}”.`,
-      mensal('Pessoa', porMes))] : []),
+    ...quadrosMensais,
 
     el('section', {}, el('h3', { textContent: 'Cliente por cliente' }),
       el('p', { textContent: (pessoaFiltro ? `Somente o que ${pessoaFiltro} faz em cada cliente. ` : 'Do maior volume para o menor. ') +
@@ -133,7 +133,7 @@ async function abrirVolumetria() {
 }
 
 $('abaVol').onclick = () => abrirVolumetria().catch(e => { $('volumetria').textContent = e.message; });
-for (const id of ['vGrupo', 'vEmpresa', 'vPessoa', 'vMetrica']) $(id).onchange = desenharVolumetria;
+for (const id of ['vGrupo', 'vEmpresa', 'vPessoa']) $(id).onchange = desenharVolumetria;
 $('vImprimir').onclick = () => print();
 $('vCsv').onclick = () => volumetria && salvarCsv('volumetria.csv', [
   ['Cliente', 'Grupo', 'Informação', ...MESES, 'Média', 'Quem faz'],
