@@ -70,6 +70,19 @@
   .quadro td.longo { white-space:pre-wrap; min-width:280px; }
   .barras { display:grid; grid-template-columns:max-content minmax(40px,1fr) max-content; gap:8px 10px; align-items:center; }
   .barras i { display:block; height:16px; background:var(--marca); border-radius:0 4px 4px 0; }
+  .ficha { background:#fff; border:1px solid var(--borda); border-left:4px solid var(--marca); border-radius:8px; padding:14px 16px; margin-top:14px; }
+  .ficha h4 { margin:0; font-size:18px; }
+  .ficha h4 small { font-weight:400; font-size:13px; color:var(--suave); margin-left:10px; }
+  .ficha > p { margin:4px 0 12px; font-size:15px; }
+  .ficha dl { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:2px 18px; margin:0 0 12px; }
+  .ficha dl div { display:flex; justify-content:space-between; gap:10px; border-bottom:1px solid var(--borda); padding:3px 0; }
+  .ficha dt { color:var(--suave); }
+  .ficha dd { margin:0; font-weight:600; text-align:right; }
+  .ficha table { width:100%; min-width:0; }
+  .ficha th, .ficha td { min-width:0; padding:4px 3px; text-align:right; font-size:13px; font-variant-numeric:tabular-nums; }
+  .ficha th:first-child, .ficha td:first-child { text-align:left; padding-left:6px; }
+  .ficha td.zero { color:#98a2a8; }
+  .ficha td.media { font-weight:700; background:#f0f2f3; }
   @media print {
     @page { size:A4 landscape; margin:10mm; }
     * { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
@@ -79,7 +92,7 @@
     #painel > *, #volumetria > * { margin-bottom:12px; }
     .quadro-rolagem { max-height:none; overflow:visible; }
     .quadro th { position:static; }
-    .numero, tr { break-inside:avoid; }
+    .numero, .ficha, tr { break-inside:avoid; }
   }
 </style>
 </head>
