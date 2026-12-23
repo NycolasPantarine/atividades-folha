@@ -57,6 +57,30 @@
     .grade th:first-child, .grade td:first-child { min-width:130px; max-width:130px; font-size:12px; }
     .rolagem { max-height:80vh; }
   }
+  #painel { margin:0 16px 24px; display:grid; gap:16px; grid-template-columns:minmax(0,1fr); }
+  .numeros { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; }
+  .numero, .quadro { background:#fff; border:1px solid var(--borda); border-radius:8px; padding:12px 14px; min-width:0; }
+  .numero strong { display:block; font-size:28px; }
+  .numero small, .quadro > p { color:var(--suave); display:block; }
+  .quadro h3 { margin:0; font-size:15px; }
+  .quadro > p { margin:2px 0 10px; font-size:12px; }
+  .quadro-rolagem { overflow:auto; max-height:460px; }
+  .quadro th { position:sticky; top:0; background:var(--escuro); color:#fff; font-size:12px; }
+  .quadro td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .quadro td.longo { white-space:pre-wrap; min-width:280px; }
+  .barras { display:grid; grid-template-columns:max-content minmax(40px,1fr) max-content; gap:8px 10px; align-items:center; }
+  .barras i { display:block; height:16px; background:var(--marca); border-radius:0 4px 4px 0; }
+  @media print {
+    @page { size:A4 landscape; margin:10mm; }
+    * { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    body { background:#fff; font-size:11px; }
+    header button, header span, .barra, #aviso { display:none !important; }
+    #painel { margin:0; display:block; }
+    #painel > * { margin-bottom:12px; }
+    .quadro-rolagem { max-height:none; overflow:visible; }
+    .quadro th { position:static; }
+    .numero, tr { break-inside:avoid; }
+  }
 </style>
 </head>
 <body>
@@ -77,6 +101,7 @@
     <span id="quem"></span>
     <button id="abaGrade" class="ativa">Preenchimento</button>
     <button id="abaHist">Histórico</button>
+    <button id="abaPainel" hidden>Painel</button>
     <button id="sair">Sair</button>
   </header>
 
@@ -110,11 +135,24 @@
     </div>
     <div class="rolagem"><table class="hist" id="hist"></table></div>
   </section>
+
+  <section id="telaPainel" hidden>
+    <div class="barra">
+      <select id="pGrupo" aria-label="Grupo"></select>
+      <select id="pEmpresa" aria-label="Empresa"></select>
+      <select id="pAtividade" aria-label="Atividade"></select>
+      <select id="pPessoa" aria-label="Pessoa"></select>
+      <button id="pCsv">Baixar para Excel</button>
+      <button id="pImprimir">Imprimir / PDF</button>
+    </div>
+    <div id="painel"></div>
+  </section>
 </div>
 
 <dialog id="detalhe"><div id="detalheTexto"></div><form method="dialog"><button>Fechar</button></form></dialog>
 
 <script src="config.js"></script>
 <script src="app.js"></script>
+<script src="painel.js"></script>
 </body>
 </html>

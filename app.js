@@ -179,6 +179,10 @@ function desenhar() {
 
   desenharGrade();
   desenharHistorico();
+  $('abaPainel').hidden = eu.papel !== 'master';   // o painel é dos masters
+  if ($('abaPainel').hidden && !$('telaPainel').hidden) mostrarAba('grade');
+  opcoesPainel();
+  desenharPainel();
 }
 
 function visiveis() {
@@ -403,11 +407,12 @@ function mostrar(logado) {
   $('app').hidden = !logado;
 }
 
-function mostrarAba(historico) {
-  $('telaGrade').hidden = historico;
-  $('telaHist').hidden = !historico;
-  $('abaGrade').classList.toggle('ativa', !historico);
-  $('abaHist').classList.toggle('ativa', historico);
+const ABAS = { grade: ['abaGrade', 'telaGrade'], hist: ['abaHist', 'telaHist'], painel: ['abaPainel', 'telaPainel'] };
+function mostrarAba(qual) {
+  for (const [nome, [botao, tela]] of Object.entries(ABAS)) {
+    $(tela).hidden = nome !== qual;
+    $(botao).classList.toggle('ativa', nome === qual);
+  }
 }
 
 function limparSessao() {
@@ -415,7 +420,7 @@ function limparSessao() {
   sessao = dados = eu = null;
   $('campoSenha').hidden = true;
   $('senha').value = '';
-  mostrarAba(false);
+  mostrarAba('grade');
   mostrar(false);
 }
 
@@ -455,8 +460,9 @@ $('confirmar').onclick = confirmar;
 $('mAplicar').onclick = aplicarEmMassa;
 $('csv').onclick = baixarCsv;
 $('hCsv').onclick = () => salvarCsv('historico.csv', [COLUNAS_HIST, ...historicoFiltrado().map(colunas)]);
-$('abaGrade').onclick = () => mostrarAba(false);
-$('abaHist').onclick = () => { mostrarAba(true); desenharHistorico(); };
+$('abaGrade').onclick = () => mostrarAba('grade');
+$('abaPainel').onclick = () => { mostrarAba('painel'); desenharPainel(); };
+$('abaHist').onclick = () => { mostrarAba('hist'); desenharHistorico(); };
 for (const id of ['fGrupo', 'fVisao']) $(id).onchange = desenharGrade;
 $('fBusca').oninput = desenharGrade;
 for (const id of ['hPessoa', 'hEmpresa', 'hAtividade', 'hSobre']) $(id).onchange = desenharHistorico;
@@ -478,4 +484,4 @@ async function verificar() {
 setInterval(verificar, 5000);
 document.addEventListener('visibilitychange', verificar);
 
-if (sessao) entrar().catch(limparSessao);
+if (sessao) addEventListener('DOMContentLoaded', () => entrar().catch(limparSessao));
