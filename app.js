@@ -180,9 +180,11 @@ function desenhar() {
   desenharGrade();
   desenharHistorico();
   $('abaPainel').hidden = eu.papel !== 'master';   // o painel é dos masters
-  if ($('abaPainel').hidden && !$('telaPainel').hidden) mostrarAba('grade');
+  $('abaVol').hidden = eu.papel !== 'master';
+  if (eu.papel !== 'master' && (!$('telaPainel').hidden || !$('telaVolumetria').hidden)) mostrarAba('grade');
   opcoesPainel();
   desenharPainel();
+  desenharVolumetria();
 }
 
 function visiveis() {
@@ -407,7 +409,7 @@ function mostrar(logado) {
   $('app').hidden = !logado;
 }
 
-const ABAS = { grade: ['abaGrade', 'telaGrade'], hist: ['abaHist', 'telaHist'], painel: ['abaPainel', 'telaPainel'] };
+const ABAS = { grade: ['abaGrade', 'telaGrade'], hist: ['abaHist', 'telaHist'], painel: ['abaPainel', 'telaPainel'], vol: ['abaVol', 'telaVolumetria'] };
 function mostrarAba(qual) {
   for (const [nome, [botao, tela]] of Object.entries(ABAS)) {
     $(tela).hidden = nome !== qual;
@@ -418,6 +420,9 @@ function mostrarAba(qual) {
 function limparSessao() {
   sessionStorage.removeItem('atv_token');
   sessao = dados = eu = null;
+  volumetria = null;
+  $('volumetria').replaceChildren();
+  $('painel').replaceChildren();
   $('campoSenha').hidden = true;
   $('senha').value = '';
   mostrarAba('grade');

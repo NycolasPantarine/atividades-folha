@@ -57,7 +57,7 @@
     .grade th:first-child, .grade td:first-child { min-width:130px; max-width:130px; font-size:12px; }
     .rolagem { max-height:80vh; }
   }
-  #painel { margin:0 16px 24px; display:grid; gap:16px; grid-template-columns:minmax(0,1fr); }
+  #painel, #volumetria { margin:0 16px 24px; display:grid; gap:16px; grid-template-columns:minmax(0,1fr); }
   .numeros { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; }
   .numero, .quadro { background:#fff; border:1px solid var(--borda); border-radius:8px; padding:12px 14px; min-width:0; }
   .numero strong { display:block; font-size:28px; }
@@ -75,8 +75,8 @@
     * { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
     body { background:#fff; font-size:11px; }
     header button, header span, .barra, #aviso { display:none !important; }
-    #painel { margin:0; display:block; }
-    #painel > * { margin-bottom:12px; }
+    #painel, #volumetria { margin:0; display:block; }
+    #painel > *, #volumetria > * { margin-bottom:12px; }
     .quadro-rolagem { max-height:none; overflow:visible; }
     .quadro th { position:static; }
     .numero, tr { break-inside:avoid; }
@@ -102,6 +102,7 @@
     <button id="abaGrade" class="ativa">Preenchimento</button>
     <button id="abaHist">Histórico</button>
     <button id="abaPainel" hidden>Painel</button>
+    <button id="abaVol" hidden>Volumetria</button>
     <button id="sair">Sair</button>
   </header>
 
@@ -147,6 +148,22 @@
     </div>
     <div id="painel"></div>
   </section>
+
+  <section id="telaVolumetria" hidden>
+    <div class="barra">
+      <select id="vGrupo" aria-label="Grupo"></select>
+      <select id="vEmpresa" aria-label="Empresa"></select>
+      <select id="vPessoa" aria-label="Pessoa"></select>
+      <select id="vMetrica" aria-label="Mês a mês de">
+        <option value="fer">Mês a mês: férias</option>
+        <option value="adm">Mês a mês: admissões</option>
+        <option value="resc">Mês a mês: rescisões</option>
+      </select>
+      <button id="vCsv">Baixar para Excel</button>
+      <button id="vImprimir">Imprimir / PDF</button>
+    </div>
+    <div id="volumetria"></div>
+  </section>
 </div>
 
 <dialog id="detalhe"><div id="detalheTexto"></div><form method="dialog"><button>Fechar</button></form></dialog>
@@ -154,5 +171,6 @@
 <script src="config.js"></script>
 <script src="app.js"></script>
 <script src="painel.js"></script>
+<script src="volumetria.js"></script>
 </body>
 </html>
